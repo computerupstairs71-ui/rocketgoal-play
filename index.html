@@ -49,6 +49,22 @@
     .game-tile.current { border-color:#c9ff4860 }
     .game-tile.slot { border-style:dashed;background:#0d121b77 }
     .game-tile.slot .game-icon { background:#ffffff0b;color:#9ba8bc }
+    a.game-tile { color:inherit;text-decoration:none }
+    a.game-tile:hover { border-color:#c9ff4880;transform:translateY(-1px) }
+    .bot-mode { margin-top:28px;padding:18px;background:linear-gradient(145deg,#121a26,#0b1018);border:1px solid #344155;border-radius:16px }
+    .bot-head { display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:13px }
+    .bot-head h2 { margin:0;font-size:20px;letter-spacing:-.025em }
+    .bot-head p { margin:3px 0 0;color:var(--muted);font-size:12px }
+    .bot-actions { display:flex;gap:8px;flex-wrap:wrap }
+    .bot-button { border:1px solid #39465a;border-radius:9px;background:#1a2432;color:#edf2f9;padding:9px 12px;font:700 12px system-ui,sans-serif;cursor:pointer }
+    .bot-button.primary { border-color:var(--lime);background:var(--lime);color:#11180b }
+    .bot-button:hover { filter:brightness(1.1) }
+    .bot-score { display:flex;align-items:center;justify-content:center;gap:14px;padding:9px;color:#e8edf4;font-weight:800;letter-spacing:.08em }
+    .bot-score span { color:var(--lime);font-size:20px;min-width:22px;text-align:center }
+    .bot-canvas { display:block;width:100%;height:auto;aspect-ratio:900/520;background:#102d28;border:1px solid #344155;border-radius:11px;outline:none }
+    .bot-note { display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:10px }
+    .bot-note kbd { margin:0 2px }
+    .bot-state { color:#c9ff48 }
     kbd { color:#e8edf4;background:#242d3b;border:1px solid #394559;border-radius:5px;padding:2px 6px;font:11px ui-monospace,monospace }
     footer { text-align:center;color:#748196;font-size:11px;margin-top:24px }
     footer a { color:#aab6c7 }
@@ -72,7 +88,7 @@
       <iframe id="game" src="https://rocketgoal.io" title="RocketGoal game" allow="fullscreen; autoplay; gamepad" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
     </section>
     <div class="below">
-      <div class="tip"><span aria-hidden="true">ⓘ</span><span><b>Game not showing?</b> Open the official game in a new tab with the Launch button.</span></div>
+      <div class="tip"><span aria-hidden="true">ⓘ</span><span><b>Online game not connecting?</b> Try the local bot match below.</span></div>
       <div class="controls">
         <button class="fullscreen" id="fullscreen" type="button" aria-label="Enter fullscreen">⛶ Full screen</button>
         <button class="refresh" id="reload" type="button">↻ Reload game</button>
@@ -89,9 +105,21 @@
       </div>
       <div class="game-grid">
         <article class="game-tile current"><span class="game-icon" aria-hidden="true">🚀</span><div><strong>RocketGoal</strong><small>Playing now · Car soccer</small></div></article>
-        <article class="game-tile slot"><span class="game-icon" aria-hidden="true">＋</span><div><strong>Next game</strong><small>Ready for another game</small></div></article>
+        <a class="game-tile" href="#bot-match"><span class="game-icon" aria-hidden="true">🤖</span><div><strong>Local bot match</strong><small>Play here · No public game server</small></div></a>
         <article class="game-tile slot"><span class="game-icon" aria-hidden="true">＋</span><div><strong>Next game</strong><small>Ready for another game</small></div></article>
       </div>
+    </section>
+    <section class="bot-mode" id="bot-match" aria-labelledby="bot-title">
+      <div class="bot-head">
+        <div><h2 id="bot-title">Local bot match</h2><p>A small car-soccer game built into this page. It doesn’t connect to RocketGoal’s public servers.</p></div>
+        <div class="bot-actions">
+          <button class="bot-button primary" id="bot-start" type="button">Start match</button>
+          <button class="bot-button" id="bot-fullscreen" type="button">⛶ Full screen</button>
+        </div>
+      </div>
+      <div class="bot-score" aria-live="polite"><span id="player-score">0</span> YOU <b>:</b> BOT <span id="bot-score">0</span></div>
+      <canvas class="bot-canvas" id="bot-canvas" width="900" height="520" tabindex="0" aria-label="Local car soccer game. Use arrow keys or WASD to drive and space to boost."></canvas>
+      <div class="bot-note"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys to drive · <kbd>Space</kbd> to boost</span><span class="bot-state" id="bot-state">Press Start match, then drive to the ball.</span></div>
     </section>
     <footer>Fan-made launcher page. RocketGoal is hosted by <a href="https://rocketgoal.io" target="_blank" rel="noopener noreferrer">rocketgoal.io</a>.</footer>
   </main>
@@ -114,6 +142,113 @@
       fullscreenButton.textContent = active ? '⛶ Exit full screen' : '⛶ Full screen';
       fullscreenButton.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
     });
+    (() => {
+      const canvas = document.getElementById('bot-canvas');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height, goalTop = 194, goalBottom = 326;
+      const keys = new Set();
+      const stateText = document.getElementById('bot-state');
+      const playerScore = document.getElementById('player-score');
+      const botScore = document.getElementById('bot-score');
+      let running = false, lastTime = 0, playerGoals = 0, botGoals = 0;
+      const player = {x:185,y:H/2,vx:0,vy:0,angle:0,color:'#c9ff48'};
+      const bot = {x:715,y:H/2,vx:0,vy:0,angle:Math.PI,color:'#ff704f'};
+      const ball = {x:W/2,y:H/2,vx:0,vy:0,r:15};
+      const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
+      function resetPositions() {
+        Object.assign(player,{x:185,y:H/2,vx:0,vy:0,angle:0});
+        Object.assign(bot,{x:715,y:H/2,vx:0,vy:0,angle:Math.PI});
+        Object.assign(ball,{x:W/2,y:H/2,vx:0,vy:0});
+      }
+      function roundRect(x,y,w,h,r) {
+        ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();
+      }
+      function drawCar(car,label) {
+        ctx.save();ctx.translate(car.x,car.y);ctx.rotate(car.angle);
+        ctx.fillStyle='#0008';roundRect(-20,-12+5,42,27,8);
+        ctx.fillStyle=car.color;roundRect(-21,-14,42,28,8);
+        ctx.fillStyle='#101722';roundRect(-7,-10,15,20,5);
+        ctx.fillStyle='#eaf1f7';ctx.fillRect(15,-3,5,6);
+        ctx.restore();
+        ctx.fillStyle='#f3f5f8';ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.fillText(label,car.x,car.y-25);
+      }
+      function draw() {
+        ctx.clearRect(0,0,W,H);
+        ctx.fillStyle='#12362e';ctx.fillRect(0,0,W,H);
+        for(let i=0;i<9;i++){ctx.fillStyle=i%2?'#ffffff07':'#00000008';ctx.fillRect(i*100,0,100,H)}
+        ctx.fillStyle='#18252a';ctx.fillRect(0,goalTop,25,goalBottom-goalTop);ctx.fillRect(W-25,goalTop,25,goalBottom-goalTop);
+        ctx.strokeStyle='#d7f5db9c';ctx.lineWidth=3;ctx.strokeRect(28,28,W-56,H-56);
+        ctx.beginPath();ctx.moveTo(W/2,28);ctx.lineTo(W/2,H-28);ctx.stroke();
+        ctx.beginPath();ctx.arc(W/2,H/2,72,0,Math.PI*2);ctx.stroke();
+        ctx.strokeRect(28,goalTop+20,95,goalBottom-goalTop-40);ctx.strokeRect(W-123,goalTop+20,95,goalBottom-goalTop-40);
+        ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(W/2,H/2,3,0,Math.PI*2);ctx.fill();
+        drawCar(player,'YOU');drawCar(bot,'BOT');
+        ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ball.x+2,ball.y+3,ball.r+1,0,Math.PI*2);ctx.fill();
+        ctx.fillStyle='#f5f7fb';ctx.beginPath();ctx.arc(ball.x,ball.y,ball.r,0,Math.PI*2);ctx.fill();
+        ctx.fillStyle='#253345';ctx.beginPath();ctx.arc(ball.x,ball.y,5,0,Math.PI*2);ctx.fill();
+      }
+      function hitBall(car) {
+        const dx=ball.x-car.x,dy=ball.y-car.y,d=Math.hypot(dx,dy),minD=29;
+        if(d<minD){
+          const nx=d?dx/d:1,ny=d?dy/d:0,over=minD-d;
+          ball.x+=nx*over;ball.y+=ny*over;
+          ball.vx=car.vx*1.1+nx*3.5;ball.vy=car.vy*1.1+ny*3.5;
+        }
+      }
+      function moveCar(car,ax,ay,boost=false) {
+        const mag=Math.hypot(ax,ay);if(mag){const a=boost?.37:.23;car.vx+=ax/mag*a;car.vy+=ay/mag*a;}
+        car.vx*=.965;car.vy*=.965;
+        const speed=Math.hypot(car.vx,car.vy),limit=boost?6.8:4.7;
+        if(speed>limit){car.vx=car.vx/speed*limit;car.vy=car.vy/speed*limit;}
+        car.x=clamp(car.x+car.vx,55,W-55);car.y=clamp(car.y+car.vy,55,H-55);
+        if(Math.hypot(car.vx,car.vy)>.3)car.angle=Math.atan2(car.vy,car.vx);
+      }
+      function goal(scoredByPlayer) {
+        if(scoredByPlayer){playerGoals++;playerScore.textContent=playerGoals;stateText.textContent='Goal! You scored.';}
+        else{botGoals++;botScore.textContent=botGoals;stateText.textContent='The bot scored. Get it back!';}
+        resetPositions();
+      }
+      function step(time) {
+        if(!running){draw();return;}
+        const dt=Math.min(2,(time-lastTime||16.7)/16.7);lastTime=time;
+        const ax=(keys.has('arrowright')||keys.has('d')?1:0)-(keys.has('arrowleft')||keys.has('a')?1:0);
+        const ay=(keys.has('arrowdown')||keys.has('s')?1:0)-(keys.has('arrowup')||keys.has('w')?1:0);
+        moveCar(player,ax,ay,keys.has(' '));
+        const tx=ball.x+34,ty=ball.y;
+        const botDx=tx-bot.x,botDy=ty-bot.y,botDist=Math.hypot(botDx,botDy);
+        moveCar(bot,botDist>20?botDx:0,botDist>20?botDy:0,false);
+        hitBall(player);hitBall(bot);
+        ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;ball.vx*=Math.pow(.988,dt);ball.vy*=Math.pow(.988,dt);
+        if(ball.y<ball.r+30){ball.y=ball.r+30;ball.vy=Math.abs(ball.vy)*.8;}
+        if(ball.y>H-ball.r-30){ball.y=H-ball.r-30;ball.vy=-Math.abs(ball.vy)*.8;}
+        if(ball.x<ball.r+28||ball.x>W-ball.r-28){
+          if(ball.y>goalTop&&ball.y<goalBottom){
+            if(ball.x<0)goal(false);else if(ball.x>W)goal(true);
+          }else{ball.x=clamp(ball.x,ball.r+28,W-ball.r-28);ball.vx*=-.8;}
+        }
+        draw();requestAnimationFrame(step);
+      }
+      function start() {
+        if(running){resetPositions();stateText.textContent='Match reset.';canvas.focus();return;}
+        running=true;resetPositions();stateText.textContent='Match on! Drive, boost, and score.';
+        canvas.focus();lastTime=0;requestAnimationFrame(step);
+      }
+      document.getElementById('bot-start').addEventListener('click',start);
+      document.getElementById('bot-fullscreen').addEventListener('click',async()=>{
+        const section=document.getElementById('bot-match');
+        try{if(document.fullscreenElement)await document.exitFullscreen();else await section.requestFullscreen();}catch(_){stateText.textContent='Fullscreen is unavailable in this browser.';}
+      });
+      document.addEventListener('keydown',event=>{
+        const key=event.key.toLowerCase();
+        if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)&&document.activeElement===canvas)event.preventDefault();
+        keys.add(key);
+      });
+      document.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
+      document.addEventListener('fullscreenchange',()=>{
+        document.getElementById('bot-fullscreen').textContent=document.fullscreenElement?'⛶ Exit full screen':'⛶ Full screen';
+      });
+      draw();
+    })();
   </script>
 </body>
 </html>
